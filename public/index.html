@@ -69,6 +69,11 @@ button.analyze{background:#fff;color:var(--accent)}
 button.more{display:block;width:100%;margin-top:12px;padding:12px;min-height:48px;
 border:1.5px solid var(--accent);border-radius:12px;background:#fff;color:var(--accent);
 font-size:15px;font-weight:700;cursor:pointer}
+.mode-tabs{display:flex;gap:8px;margin:0 0 12px}
+.mode-tab{flex:1;padding:10px;border:1.5px solid var(--border);border-radius:999px;background:var(--surface);
+font-size:14px;font-weight:700;color:var(--muted);cursor:pointer;min-height:44px}
+.mode-tab.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.est-meta{font-size:11px;color:var(--muted);font-weight:400}
 .hidden{display:none}
 </style>
 </head>
@@ -85,13 +90,17 @@ font-size:15px;font-weight:700;cursor:pointer}
 
 <!-- ジャンル分析 -->
 <section id="pane-genre">
+<div class="mode-tabs">
+<button class="mode-tab active" id="mode-paid">有料記事</button>
+<button class="mode-tab" id="mode-free">無料記事</button>
+</div>
 <div class="card">
 <div class="row">
 <input type="text" id="genre-input" placeholder="気になるジャンルを入れてみる（例：HSP、転職、恋愛）">
 <button class="go" id="genre-btn">分析する</button>
 </div>
 <div class="chips" id="genre-chips"></div>
-<div class="note" style="margin-top:8px">どのジャンルでも、その場でnoteの公開検索から有料記事を集めて分析します。</div>
+<div class="note" style="margin-top:8px" id="genre-mode-note">どのジャンルでも、その場でnoteの公開検索から有料記事を集めて分析します。</div>
 </div>
 <div id="genre-result"></div>
 </section>
@@ -192,19 +201,38 @@ $('genre-chips').appendChild(b);
 $('genre-btn').onclick = runGenre;
 $('genre-input').addEventListener('keydown', e => { if (e.key === 'Enter') runGenre();});
 
+// 有料／無料モード切替
+let genreMode = 'paid';
+function setGenreMode(m){
+genreMode = m;
+$('mode-paid').classList.toggle('active', m === 'paid');
+$('mode-free').classList.toggle('active', m === 'free');
+$('genre-mode-note').textContent = m === 'paid'
+? 'どのジャンルでも、その場でnoteの公開検索から有料記事を集めて分析します。'
+: 'どのジャンルでも、その場でnoteの公開検索から無料記事を集めて分析します。無料記事は全文が公開情報なので、締めの誘導など「興味づけ」の型まで見ます。';
+if ($('genre-input').value.trim()) runGenre();
+}
+$('mode-paid').onclick = () => { if (genreMode!== 'paid') setGenreMode('paid');};
+$('mode-free').onclick = () => { if (genreMode!== 'free') setGenreMode('free');};
+
 async function runGenre(){
 const q = $('genre-input').value.trim();
 if (!q) return;
+const mode = genreMode;
 const btn = $('genre-btn');
 btn.disabled = true;
-$('genre-result').innerHTML = '<div class="loading">noteの公開検索から有料記事を集めています…（10秒ほどかかります）</div>';
+$('genre-result').innerHTML = '<div class="loading">noteの公開検索から' + (mode === 'free'? '無料': '有料') + '記事を集めています…（10秒ほどかかります）</div>';
 try {
-const r = await fetch('/api/genre?q=' + encodeURIComponent(q));
+const r = await fetch('/api/genre?q=' + encodeURIComponent(q) + '&mode=' + mode);
 const d = await r.json();
 if (!r.ok) throw new Error(d.error || '取得失敗');
 renderGenre(d, false);
 } catch (e) {
+if (mode === 'free') {
+$('genre-result').innerHTML = '<div class="err">無料記事のライブ取得に失敗しました。時間をおいてもう一度お試しください。（無料記事の収録フォールバックデータはありません）</div>';
+} else {
 renderFallback(q, e.message);
+}
 } finally { btn.disabled = false;}
 }
 
@@ -216,7 +244,7 @@ let genreShown = 0;
 function articleHTML(a){
 let h = '<div class="article">'
 + '<div class="article-title">' + esc(a.title) + '</div>'
-+ '<div class="meta">' + yen(a.price) + ' ／ スキ ' + (a.likes?? '未確認')
++ '<div class="meta">' + (a.price? yen(a.price): '無料') + ' ／ スキ ' + (a.likes?? '未確認')
 + (a.author? ' ／ ' + esc(a.author): '') + '</div>';
 if (a.url) {
 h += '<div class="actions">'
@@ -272,15 +300,24 @@ if (b && b.dataset.url) analyzeArticle(b.dataset.url);
 
 function renderGenre(d, isFallback){
 const s = d.summary;
+const isFree = d.mode === 'free';
 let html = '';
 if (isFallback) html += '<div class="err">ライブ取得に失敗したため、収録データ（手動リサーチ分）を表示しています。</div>';
-html += '<div class="card"><h2 style="margin-top:0">ジャンルのサマリー｜' + esc(d.query) + '</h2><div class="grid">'
-+ stat('分析した記事数', s.articleCount + ' 記事', '有料記事をスキ数順に上位から')
+html += '<div class="card"><h2 style="margin-top:0">ジャンルのサマリー｜' + esc(d.query) + '（' + (isFree? '無料記事': '有料記事') + '）</h2><div class="grid">';
+if (isFree) {
+html += stat('分析した記事数', s.articleCount + ' 記事', '無料記事をスキ数順に上位から')
++ stat('集めた無料記事', (d.collectedFree?? s.articleCount) + ' 件', '公開検索で見つかった無料記事の総数')
++ stat('スキ数の中央値', s.likesMedian?? '—', 'スキは売れた数ではありません')
++ stat('本文文字数の中央値', s.bodyCharsMedian? '約' + s.bodyCharsMedian.toLocaleString() + '字': 'データ不足',
+s.bodyCharsMedian? ('上位' + s.bodyCharsBase + '記事の全文から算出'): '取得できませんでした');
+} else {
+html += stat('分析した記事数', s.articleCount + ' 記事', '有料記事をスキ数順に上位から')
 + stat('価格の中央値', yen(s.priceMedian), '分析した記事の価格から算出')
 + stat('スキ数の中央値', s.likesMedian?? '—', 'スキは売れた数ではありません')
 + stat('無料部分の平均文字数', s.freeCharsAvg? '約' + s.freeCharsAvg.toLocaleString() + '字': 'データ不足',
-s.freeCharsAvg? ('上位' + s.freeCharsBase + '記事の無料部分から算出'): '取得できませんでした')
-+ '</div><div class="note" style="margin-top:8px">' + esc(d.note || '') + '</div></div>';
+s.freeCharsAvg? ('上位' + s.freeCharsBase + '記事の無料部分から算出'): '取得できませんでした');
+}
+html += '</div><div class="note" style="margin-top:8px">' + esc(d.note || '') + '</div></div>';
 
 genreArticles = d.articles || [];
 genreShown = Math.min(ARTICLE_PAGE, genreArticles.length);
@@ -301,9 +338,17 @@ html += '<div class="card"><h2 style="margin-top:0">タイトルの型（' + t.b
 }
 
 if (d.features && d.featureBase) {
+if (isFree) {
+html += '<div class="card"><h2 style="margin-top:0">共通点（上位' + d.featureBase + '記事の全文から）</h2>';
+d.features.forEach(f => { html += bar(f.label, f.count, d.featureBase);});
+html += '<div class="note">無料記事の全文（公開情報）から読み取れる特徴を数えたものです。締めの誘導は「興味づけ」の型を見るための項目です。</div></div>';
+} else {
 html += '<div class="card"><h2 style="margin-top:0">共通点（上位' + d.featureBase + '記事の無料部分から）</h2>';
 d.features.forEach(f => { html += bar(f.label, f.count, d.featureBase);});
 html += '<div class="note">無料部分の文章から読み取れる特徴を数えたものです。</div></div>';
+}
+} else if (isFree) {
+html += '<div class="card"><h2 style="margin-top:0">共通点</h2><div class="note">データ不足：上位記事の全文を取得できませんでした。</div></div>';
 }
 
 html += '<button class="cta" onclick="alert(\'自己分析ツールは次のステップで準備中です\')">次は、あなたの強みを分析する →</button>';
@@ -354,14 +399,27 @@ try {
 const r = await fetch('/api/article?url=' + encodeURIComponent(url));
 const d = await r.json();
 if (!r.ok) throw new Error(d.error || '取得失敗');
+const blocks = d.estimatedBlocks || [];
+const isEstimated = d.structureSource === 'estimated' && blocks.length &&!d.headings.length;
 let html = '<div class="card"><h2 style="margin-top:0">' + esc(d.title) + '</h2>'
-+ '<div class="meta">' + yen(d.price) + ' ／ スキ ' + d.likes + (d.author? ' ／ ' + esc(d.author): '') + '</div>'
++ '<div class="meta">' + (d.price? yen(d.price): '無料') + ' ／ スキ ' + d.likes + (d.author? ' ／ ' + esc(d.author): '') + '</div>'
 + '<div class="grid" style="margin-top:10px">'
-+ stat('無料部分の文字数', '約' + d.freeTextChars.toLocaleString() + '字', '公開されている範囲')
-+ stat('見出しの数', d.headings.length + ' 件', '無料部分＋有料側の見出し')
++ stat(d.isPaid? '無料部分の文字数': '本文の文字数', '約' + d.freeTextChars.toLocaleString() + '字', '公開されている範囲')
++ (isEstimated
+? stat('推定ブロック数', blocks.length + ' 件', '見出しがないため段落から推定')
+: stat('見出しの数', d.headings.length + ' 件', '無料部分＋有料側の見出し'))
 + '</div></div>';
 html += '<div class="card"><h2 style="margin-top:0">構成（目次と有料ライン）</h2>';
 let crossed = false;
+if (isEstimated) {
+html += '<div class="note" style="margin-bottom:8px">見出し（目次）が検出できなかったため、段落の冒頭文から構成を<b>推定</b>して表示しています。実際の見出しではありません。</div>';
+blocks.forEach(b => {
+if (b.paid &&!crossed) { html += '<div class="paywall">🔒 有料ライン（ここから先は有料部分）</div>'; crossed = true;}
+html += '<div class="heading">' + esc(b.lead) + ' <span class="est-meta">（推定・約' + b.chars.toLocaleString() + '字）</span></div>';
+});
+if (d.isPaid &&!crossed) html += '<div class="paywall">🔒 有料ライン（取得できた範囲はここまで＝無料部分のみ）</div>';
+html += '<div class="note" style="margin-top:8px">有料部分の本文は取得していません。段落の冒頭文だけから構成を推定しています。</div></div>';
+} else {
 d.headings.forEach(h => {
 if (h.paid &&!crossed) { html += '<div class="paywall">🔒 有料ライン（ここから先は有料部分）</div>'; crossed = true;}
 html += '<div class="heading' + (h.level === 3? ' h3': '') + '">' + esc(h.text) + '</div>';
@@ -369,6 +427,7 @@ html += '<div class="heading' + (h.level === 3? ' h3': '') + '">' + esc(h.text) 
 if (d.isPaid &&!crossed) html += '<div class="paywall">🔒 有料ライン（取得できた範囲はここまで＝無料部分のみ）</div>';
 if (!d.headings.length) html += '<div class="note">見出しが検出できませんでした。</div>';
 html += '<div class="note" style="margin-top:8px">有料部分の本文は取得していません。見出しだけから構成を表示しています。</div></div>';
+}
 $('article-result').innerHTML = html;
 } catch (e) {
 $('article-result').innerHTML = '<div class="err">取得に失敗しました：' + esc(e.message) + '</div>';
