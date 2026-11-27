@@ -66,6 +66,104 @@ n.user && n.user.urlname && n.key
 };
 }
 
+// ---- 構成マップ／感情の動き（推定） ----
+// すべてルールベースの推定。役割ラベルは見出し・冒頭文のキーワードと位置から、
+// 感情スコアは取得済み本文に含まれる感情語の濃さから算出する。
+// 本文が取得できないブロック（有料ライン以降）はスコアを付けない（null）。
+const NEG_WORDS = [
+'不安', '悩み', '悩ん', '悩ま', '困っ', 'つらい', '辛い', '疲れ', '失敗', '後悔',
+'怖い', '恐怖', '苦し', '限界', '無理', 'できない', 'ダメ', '落ち込', '涙',
+'孤独', '焦り', 'ストレス', '痛い', '最悪', '絶望', '諦め', '心配', 'しんどい',
+'きつい', '病気', '不満', '泣き', '泣い', '暗い',
+];
+const POS_WORDS = [
+'できる', '解決', '方法', 'コツ', '成功', '幸せ', '嬉しい', '楽しい', '楽し',
+'安心', '変わる', '変わり', '成長', '夢', '希望', '自由', '笑顔', 'ありがとう',
+'感謝', '達成', '成果', '改善', '簡単', 'ステップ', 'ポイント', '大丈夫',
+'好き', 'ワクワク', '明るい', '充実', '自信', 'おすすめ', '効果', '実感',
+'素敵', '最高',
+];
+
+function countWordOccurrences(text, words) {
+let n = 0;
+for (const w of words) {
+let i = 0;
+while ((i = text.indexOf(w, i))!== -1) {
+n++;
+i += w.length;
+}
+}
+return n;
+}
+
+// 戻り値: { score: -1（不安・悩み寄り）〜 +1（前向き）, pos, neg }
+function emotionScore(text) {
+const pos = countWordOccurrences(text, POS_WORDS);
+const neg = countWordOccurrences(text, NEG_WORDS);
+if (pos + neg === 0) return { score: 0, pos, neg };
+return { score: Math.round(((pos - neg) / (pos + neg)) * 100) / 100, pos, neg };
+}
+
+const ROLE_RE = {
+cta: /フォロー|購入|有料記事|有料note|公式LINE|LINE登録|登録して|申し込|メンバーシップ|マガジン|購読|プロフィール|リンクから|こちらから|チェックして/,
+proof: /実績|結果|収益|売上|達成|事例|証拠|データ|数字で|万円|績を|績は/,
+solution: /方法|コツ|手順|ステップ|やり方|ポイント|秘訣|解決策|対策|改善する|ノウハウ|テクニック|すれば/,
+problem: /なぜ|原因|理由|問題|間違|落とし穴|失敗する|できない理由|本当は|実は、|実は「/,
+empathy: /悩み|悩ん|困って|つらい|辛い|不安|こんな人|こんな方|こんな経験|あなたも|していませんか|疲れて/,
+story: /体験談|体験し|私の経験|当時|例えば|実際に|エピソード|具体例|実例|ストーリー/,
+summary: /まとめ|最後に|結論|おわりに|以上、|さいごに/,
+};
+
+function assignRole(text, index, total) {
+const has = (re) => re.test(text);
+const isFirst = index === 0;
+const isLast = index === total - 1;
+if (isLast && total > 1) {
+if (has(ROLE_RE.cta)) return '行動・誘導';
+return 'まとめ・締め';
+}
+if (isFirst) {
+if (has(ROLE_RE.empathy)) return '共感・悩みの言語化';
+return '冒頭フック';
+}
+if (index >= total - 2 && has(ROLE_RE.cta)) return '行動・誘導';
+if (has(ROLE_RE.proof)) return '実績・証拠';
+if (has(ROLE_RE.solution)) return '解決策・方法の提示';
+if (has(ROLE_RE.problem)) return '問題提起・原因';
+if (has(ROLE_RE.empathy)) return '共感・悩みの言語化';
+if (has(ROLE_RE.story)) return '体験談・具体例';
+if (has(ROLE_RE.summary)) return 'まとめ・締め';
+return '本文ブロック';
+}
+
+// raw: [{ title, level, text|null, paid, chars? }] → 表示用ブロック配列
+function buildMapBlocks(raw) {
+const total = raw.length;
+return raw.slice(0, 40).map((b, i) => {
+const roleText = (b.title || '') + '\n' + (b.text? b.text.slice(0, 300): '');
+let score = null;
+let posWords = 0;
+let negWords = 0;
+if (b.text != null) {
+const s = emotionScore(b.text);
+score = s.score;
+posWords = s.pos;
+negWords = s.neg;
+}
+return {
+no: i + 1,
+title: b.title,
+level: b.level || 2,
+role: assignRole(roleText, i, total),
+score,
+posWords,
+negWords,
+paid: !!b.paid,
+chars: b.text? b.text.length: b.chars || 0,
+};
+});
+}
+
 // ---- 記事の解剖 ----
 export function extractKey(input) {
 if (!input) return null;
@@ -82,21 +180,35 @@ const j = await noteFetch(`https://note.com/api/v3/notes/${key}`);
 const d = j.data || {};
 const body = d.body || '';
 const separator = d.separator || null;
+const isPaidArticle = (d.price || 0) > 0;
 
-// separator が body 内にあれば、そこが無料/有料の境目
+// separator が body 内にあれば、そこが無料/有料の境目。
+// ただし無料記事（価格0）では有料ラインは存在しないものとして扱う。
+// 無料記事の body に separator が残っているケースでも、見出し・推定ブロックに
+// paid フラグが付いて「有料ライン」等の文言が漏れるのを防ぐため。
+// 無料記事では本文全文が無料部分になる。
 let sepIndex = -1;
-if (separator) sepIndex = body.indexOf(separator);
+if (separator && isPaidArticle) sepIndex = body.indexOf(separator);
 
 const headings = [];
+const headingMatches = [];
 const re = /<h([23])[^>]*>([\s\S]*?)<\/h\1>/g;
 let m;
 while ((m = re.exec(body))!== null) {
 const text = stripHtml(m[2]);
 if (!text) continue;
+const paid = sepIndex >= 0? m.index > sepIndex: false;
 headings.push({
 level: Number(m[1]),
 text,
-paid: sepIndex >= 0? m.index > sepIndex: false,
+paid,
+});
+headingMatches.push({
+level: Number(m[1]),
+text,
+paid,
+start: m.index,
+end: m.index + m[0].length,
 });
 }
 
@@ -107,6 +219,7 @@ const freeText = stripHtml(freeHtml);
 // 無料部分・有料側（separator以降に本文が含まれている場合）の両方を段落に割り、
 // paid フラグで有料ラインの位置も推定できるようにする。
 let estimatedBlocks = [];
+let estimatedRaw = [];
 let structureSource = headings.length? 'headings': 'none';
 if (!headings.length && body) {
 // separator は有料側先頭段落の属性値（UUID）として現れるため、
@@ -143,6 +256,7 @@ cur = null;
 }
 if (cur) blocks.push(cur);
 // 先頭文を lead にし、ブロック数を上限で抑える（超過分は末尾に寄せる）
+estimatedRaw = blocks;
 estimatedBlocks = blocks.slice(0, 20).map((b, i, arr) => {
 if (i === arr.length - 1 && blocks.length > 20) {
 b.chars = blocks.slice(19).reduce((s, x) => s + x.chars, 0);
@@ -158,8 +272,46 @@ paid: b.paid,
 if (estimatedBlocks.length) structureSource = 'estimated';
 }
 
+// 構成マップ用ブロックを組み立てる。
+// 感情スコアは取得済み範囲（無料記事は全文、有料記事は無料部分）の本文だけで算出する。
+// 有料ライン以降のブロックは見出し（または冒頭文）だけを載せ、本文は使わずスコアなし。
+let mapBlocks = [];
+if (headingMatches.length) {
+const raw = [];
+const firstStart = headingMatches[0].start;
+const preEnd = sepIndex >= 0? Math.min(firstStart, sepIndex): firstStart;
+const preText = stripHtml(body.slice(0, preEnd));
+if (preText.trim().length >= 10) {
+raw.push({ title: '（冒頭）', level: 2, text: preText, paid: false });
+}
+headingMatches.forEach((hm, i) => {
+const segStart = hm.end;
+const segEnd = i + 1 < headingMatches.length? headingMatches[i + 1].start: body.length;
+let text = null;
+if (!hm.paid) {
+const end = sepIndex >= 0? Math.min(segEnd, sepIndex): segEnd;
+text = stripHtml(body.slice(segStart, end));
+}
+raw.push({ title: hm.text, level: hm.level, text, paid: hm.paid });
+});
+mapBlocks = buildMapBlocks(raw);
+} else if (estimatedRaw.length) {
+const raw = estimatedRaw.map((b) => {
+const mm = b._text.match(/^[^。！？\n]{1,60}[。！？]?/);
+return {
+title: (mm? mm[0]: b._text.slice(0, 60)).trim(),
+level: 2,
+text: b.paid? null: b._text,
+paid: b.paid,
+chars: b.chars,
+};
+});
+mapBlocks = buildMapBlocks(raw);
+}
+
 return {
 key,
+mapBlocks,
 title: d.name || '',
 author: (d.user && (d.user.nickname || d.user.name)) || '',
 urlname: (d.user && d.user.urlname) || '',
@@ -170,7 +322,7 @@ url:
 d.user && d.user.urlname
 ? `https://note.com/${d.user.urlname}/n/${key}`
 : `https://note.com/n/${key}`,
-isPaid: (d.price || 0) > 0,
+isPaid: isPaidArticle,
 freeTextChars: freeText.length,
 freeText,
 headings,
