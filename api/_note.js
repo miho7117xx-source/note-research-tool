@@ -7,12 +7,19 @@
 // → data.body は HTML。有料記事では無料部分までが返り、data.separator が境目の目印
 // 注意: note検索は緩いマッチングで無関係な記事が混ざることがある（仕様として UI に明記）
 
+// 実ブラウザ（現行Chrome・日本語環境）に寄せたヘッダー。
+// 本番（Vercel iad1）から note API が 403 を返したため、bot判定を避ける目的で追加した。
 const UA =
-'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
 
 async function noteFetch(url) {
 const r = await fetch(url, {
-headers: { 'User-Agent': UA, Accept: 'application/json'},
+headers: {
+'User-Agent': UA,
+Accept: 'application/json, text/plain, */*',
+'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8',
+Referer: 'https://note.com/',
+},
 });
 if (!r.ok) throw new Error(`note API ${r.status} for ${url}`);
 return r.json();
