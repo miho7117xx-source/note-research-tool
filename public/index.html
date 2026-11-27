@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>note市場リサーチツール 2.0</title>
+<style>
+:root{
+color-scheme: light;
+--bg:#ffffff; --surface:#ffffff; --border:#f3d3dd;
+--accent:#e14e86; --accent-soft:#fdf0f5;
+--text:#3d2b33; --muted:#8a6b78;
+--shadow:0 2px 10px rgba(225,78,134,.10);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+line-height:1.6}
+.wrap{max-width:720px;margin:0 auto;padding:20px 14px 48px}
+h1{font-size:22px;margin:8px 0 2px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:16px}
+.promise{color:var(--accent);font-weight:700}
+.tabs{display:flex;gap:8px;margin:14px 0}
+.tab{flex:1;padding:12px;border:1.5px solid var(--border);border-radius:999px;background:var(--surface);
+font-size:15px;font-weight:700;color:var(--muted);cursor:pointer}
+.tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.card{background:var(--surface);border:1.5px solid var(--border);border-radius:16px;
+padding:16px;margin:12px 0;box-shadow:var(--shadow)}
+.row{display:flex;gap:8px}
+input[type=text]{flex:1;padding:12px 14px;border:1.5px solid var(--border);border-radius:12px;
+font-size:16px;background:#fff;color:var(--text)}
+button.go{padding:12px 20px;border:none;border-radius:12px;background:var(--accent);color:#fff;
+font-size:15px;font-weight:700;cursor:pointer;white-space:nowrap}
+button.go:disabled{opacity:.5}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{padding:6px 12px;border:1.5px solid var(--border);border-radius:999px;background:var(--accent-soft);
+font-size:13px;cursor:pointer;color:var(--text)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:var(--accent-soft);border-radius:12px;padding:12px}
+.stat.k{font-size:12px;color:var(--muted)}
+.stat.v{font-size:22px;font-weight:800}
+.stat.n{font-size:11px;color:var(--muted)}
+h2{font-size:17px;margin:20px 0 8px}
+.article{padding:10px 0;border-bottom:1px solid var(--border)}
+.article:last-child{border-bottom:none}
+.article a{color:var(--text);text-decoration:none;font-weight:600}
+.article a:hover{color:var(--accent)}
+.meta{font-size:12px;color:var(--muted)}
+.bar-row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.bar-row.lbl{flex:1}
+.bar{width:110px;height:10px;background:var(--accent-soft);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.cnt{font-weight:700;white-space:nowrap}
+.note{font-size:12px;color:var(--muted)}
+.err{background:#fff3f3;border:1.5px solid #f0c0c0;border-radius:12px;padding:12px;font-size:13px}
+.heading{padding:8px 10px;border-left:4px solid var(--accent);background:var(--accent-soft);
+border-radius:0 8px 8px 0;margin:6px 0;font-weight:600}
+.heading.h3{margin-left:18px;font-weight:400;font-size:14px}
+.paywall{text-align:center;color:var(--accent);font-weight:800;margin:14px 0;font-size:14px}
+.paywall:before,.paywall:after{content:"";display:block;border-top:2px dashed var(--accent);margin:6px 0}
+.loading{color:var(--muted);font-size:14px;padding:16px 0}
+.cta{display:block;width:100%;margin-top:18px;padding:16px;border:none;border-radius:14px;
+background:var(--accent);color:#fff;font-size:16px;font-weight:800;cursor:pointer}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>note市場リサーチツール <span style="color:var(--accent)">2.0</span></h1>
+<div class="sub">売れているnoteの傾向を、公開データでリサーチ＆解剖。<br>
+<span class="promise">＼note難民からの解放／</span> 売れてる記事は、いまから調べます。</div>
+
+<div class="tabs">
+<button class="tab active" id="tab-genre">ジャンル分析</button>
+<button class="tab" id="tab-article">記事を解剖</button>
+</div>
+
+<!-- ジャンル分析 -->
+<section id="pane-genre">
+<div class="card">
+<div class="row">
+<input type="text" id="genre-input" placeholder="気になるジャンルを入れてみる（例：HSP、転職、恋愛）">
+<button class="go" id="genre-btn">分析する</button>
+</div>
+<div class="chips" id="genre-chips"></div>
+<div class="note" style="margin-top:8px">どのジャンルでも、その場でnoteの公開検索から有料記事を集めて分析します。</div>
+</div>
+<div id="genre-result"></div>
+</section>
+
+<!-- 記事を解剖 -->
+<section id="pane-article" class="hidden">
+<div class="card">
+<div class="row">
+<input type="text" id="article-input" placeholder="note記事のURLを貼る">
+<button class="go" id="article-btn">解剖する</button>
+</div>
+<div class="note" style="margin-top:8px">無料部分を取得して、目次と「有料ライン」の位置を表示します。有料部分の中身は取得しません。</div>
+</div>
+<div id="article-result"></div>
+</section>
+
+<div class="note" style="margin-top:24px">
+データ出典：note.comの公開検索・公開ページ（公開情報のみ）。スキ数は「売れた数」ではありません。
+価格・スキ数は取得時点の公開値です。
+</div>
+</div>
+
+<script>
+// ---- 収録済み9ジャンルのフォールバック（手動リサーチ分・2026-11-26実測） ----
+// ライブ取得に失敗したときだけ表示する。likes が null のものは未確認。
+const FALLBACK = {
+"恋愛": [],
+"副業・お金": [
+{title:"僕がClaude Codeで1億事業を作った方法を全公開（シロウ）", price:100000, likes:864},
+{title:"ガチ初心者でも即収益！スキマ時間だけで月5〜10万円を安定して稼ぐ占い副業完全ガイド（つきの）", price:3980, likes:698},
+{title:"X運用82日で1万フォロワー、15日で1億インプ達成した僕が教えるバズの極意と思考法（ぱうう）", price:9980, likes:564},
+{title:"副業のnote販売の教科書", price:4980, likes:null},
+{title:"AIを使ってnoteを700部売った主婦の収益化ロードマップ", price:500, likes:null}
+],
+"子育て・育児": [
+{title:"都内住みvs近隣県住み 子育て支援を考慮するとお得なのはどっちか計算してみた（はなママ）", price:500, likes:396},
+{title:"子育てに疲れた妻の涙（フジワランド）", price:400, likes:538},
+{title:"ハイハイの赤ちゃんが遊べる場所｜無料のキッズスペースまとめ（はなママ）", price:300, likes:146}
+],
+"介護": [
+{title:"親の介護で詰む人と両立できる人の違い｜時間の分け方・会社への伝え方・制度の使い方（ナビライフ）", price:980, likes:null},
+{title:"退院後の生活が不安な一人暮らしに伝えたい8つの制度の話（ナビライフ）", price:980, likes:null}
+],
+"美容・ダイエット": [
+{title:"更年期ダイエットの教科書｜食べる量を増やして-10kg（更年期ちゃん）", price:6980, likes:311},
+{title:"サキガケ式 ダイエットの教科書（サキガケ）", price:2980, likes:null},
+{title:"相談利用可 Beauty指針（Natsuko）", price:2980, likes:null},
+{title:"半年で10kg減！甘党ライターの『糖質制限＆ウォーキング』のリアル体験記（田下愛）", price:750, likes:null}
+],
+"仕事・キャリア": [
+{title:"転職するか迷ったら、求人を見る前にやってほしい7つのこと（よしもと）", price:9800, likes:null},
+{title:"自分、営業するのやめます！（Testosterone）", price:1000, likes:373},
+{title:"40代、離婚したばかりの普通の会社員。それでも僕が『複数の収入源』に懸けた理由（たかちゃん）", price:500, likes:225}
+],
+"スピリチュアル": [
+{title:"noteで週57人→週294人に変えた3つのこと（星詠の館）", price:980, likes:1516},
+{title:"不調の時に使える、運の秘法（しいたけ.）", price:150, likes:1198},
+{title:"お金も仕事も恋愛も自由自在！『引き寄せの法則』最短発動ワーク（Jeg）", price:980, likes:465},
+{title:"占いアカ×Threads×note｜スピ・占い好きを仕事に変える教科書（こよみ）", price:1980, likes:null}
+],
+"日常・エッセイ": [
+{title:"進化や変化ではなくて、0を守る（しいたけ.）", price:150, likes:1146},
+{title:"届けようとしない言葉が果たす役割（岸田奈美 × しいたけ.）", price:250, likes:403},
+{title:"収益化とフォロワー（Pajama de mama）", price:500, likes:335},
+{title:"家のまえのローソンと、森のなかの六花亭（三宅香帆）", price:500, likes:276}
+],
+"健康": [
+{title:"究極の3つの養生メソッド～40代更年期から68kg→52kg（養生ちゃん）", price:3980, likes:378},
+{title:"AIハッキング時代に対面での出会いの価値が高まる。（飯山陽）", price:300, likes:372},
+{title:"生成AIが奪ったのは工数ではなく、詰まっている時間だった（湊）", price:2980, likes:335},
+{title:"肝臓＊神アプデ～生きてるだけで痩せる体へ～（肝臓メタボちゃん）", price:3980, likes:325}
+]
+};
+const GENRE_KEYS = Object.keys(FALLBACK);
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const yen = (n) => n == null? '—': '¥' + Number(n).toLocaleString('ja-JP');
+
+// タブ切替
+$('tab-genre').onclick = () => switchTab('genre');
+$('tab-article').onclick = () => switchTab('article');
+function switchTab(t){
+$('tab-genre').classList.toggle('active', t==='genre');
+$('tab-article').classList.toggle('active', t==='article');
+$('pane-genre').classList.toggle('hidden', t!=='genre');
+$('pane-article').classList.toggle('hidden', t!=='article');
+}
+
+// ジャンルチップ
+GENRE_KEYS.forEach(g => {
+const b = document.createElement('button');
+b.className = 'chip'; b.textContent = g;
+b.onclick = () => { $('genre-input').value = g; runGenre();};
+$('genre-chips').appendChild(b);
+});
+
+$('genre-btn').onclick = runGenre;
+$('genre-input').addEventListener('keydown', e => { if (e.key === 'Enter') runGenre();});
+
+async function runGenre(){
+const q = $('genre-input').value.trim();
+if (!q) return;
+const btn = $('genre-btn');
+btn.disabled = true;
+$('genre-result').innerHTML = '<div class="loading">noteの公開検索から有料記事を集めています…（10秒ほどかかります）</div>';
+try {
+const r = await fetch('/api/genre?q=' + encodeURIComponent(q));
+const d = await r.json();
+if (!r.ok) throw new Error(d.error || '取得失敗');
+renderGenre(d, false);
+} catch (e) {
+renderFallback(q, e.message);
+} finally { btn.disabled = false;}
+}
+
+function renderGenre(d, isFallback){
+const s = d.summary;
+let html = '';
+if (isFallback) html += '<div class="err">ライブ取得に失敗したため、収録データ（手動リサーチ分）を表示しています。</div>';
+html += '<div class="card"><h2 style="margin-top:0">ジャンルのサマリー｜' + esc(d.query) + '</h2><div class="grid">'
++ stat('分析した記事数', s.articleCount + ' 記事', '有料記事をスキ数順に上位から')
++ stat('価格の中央値', yen(s.priceMedian), '分析した記事の価格から算出')
++ stat('スキ数の中央値', s.likesMedian?? '—', 'スキは売れた数ではありません')
++ stat('無料部分の平均文字数', s.freeCharsAvg? '約' + s.freeCharsAvg.toLocaleString() + '字': 'データ不足',
+s.freeCharsAvg? ('上位' + s.freeCharsBase + '記事の無料部分から算出'): '取得できませんでした')
++ '</div><div class="note" style="margin-top:8px">' + esc(d.note || '') + '</div></div>';
+
+html += '<div class="card"><h2 style="margin-top:0">人気記事（スキ数順）</h2>';
+d.articles.forEach(a => {
+html += '<div class="article">'
++ (a.url? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.title) + '</a>': esc(a.title))
++ '<div class="meta">' + yen(a.price) + ' ／ スキ ' + (a.likes?? '未確認')
++ (a.author? ' ／ ' + esc(a.author): '') + '</div></div>';
+});
+html += '</div>';
+
+if (d.titlePatterns && d.titlePatterns.base) {
+const t = d.titlePatterns;
+const pct = (n) => t.base? Math.round(n / t.base * 100): 0;
+html += '<div class="card"><h2 style="margin-top:0">タイトルの型（' + t.base + '記事）</h2>'
++ bar('数字が入っている', t.withNumbers, t.base)
++ bar('や「」の囲みがある', t.withBrackets, t.base)
++ bar('疑問形・問いかけ', t.withQuestion, t.base)
++ '<div class="note">タイトルの平均の長さ：約' + (t.avgLength?? '—') + '字'
++ (t.hookWords && t.hookWords.length? ' ／ よく出る言葉：' + t.hookWords.map(w => esc(w.word) + '（' + w.count + '）').join('、'): '')
++ '</div></div>';
+}
+
+if (d.features && d.featureBase) {
+html += '<div class="card"><h2 style="margin-top:0">共通点（上位' + d.featureBase + '記事の無料部分から）</h2>';
+d.features.forEach(f => { html += bar(f.label, f.count, d.featureBase);});
+html += '<div class="note">無料部分の文章から読み取れる特徴を数えたものです。</div></div>';
+}
+
+html += '<button class="cta" onclick="alert(\'自己分析ツールは次のステップで準備中です\')">次は、あなたの強みを分析する →</button>';
+$('genre-result').innerHTML = html;
+}
+
+function stat(k, v, n){
+return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="n">' + esc(n) + '</div></div>';
+}
+function bar(label, count, base){
+const p = base? Math.round(count / base * 100): 0;
+return '<div class="bar-row"><div class="lbl">' + esc(label) + '</div>'
++ '<div class="bar"><i style="width:' + p + '%"></i></div>'
++ '<div class="cnt">' + count + '/' + base + '件</div></div>';
+}
+
+function renderFallback(q){
+const key = GENRE_KEYS.find(g => q.includes(g) || g.includes(q));
+const items = key? FALLBACK[key]: [];
+if (!items.length) {
+$('genre-result').innerHTML = '<div class="err">ライブ取得に失敗し、このジャンルの収録データもありませんでした。時間をおいてもう一度お試しください。</div>';
+return;
+}
+const prices = items.map(i => i.price).filter(x => x!= null).sort((a,b)=>a-b);
+const med = prices.length? prices[Math.floor(prices.length/2)]: null;
+const likes = items.map(i => i.likes).filter(x => x!= null).sort((a,b)=>a-b);
+const lmed = likes.length? likes[Math.floor(likes.length/2)]: null;
+renderGenre({
+query: key, note: '収録データは2026年11月26日時点の手動リサーチです。',
+summary: { articleCount: items.length, priceMedian: med, likesMedian: lmed, freeCharsAvg: null, freeCharsBase: 0},
+articles: items.map(i => ({ title: i.title, price: i.price, likes: i.likes, author: '', url: null})),
+titlePatterns: null, features: null, featureBase: 0
+}, true);
+}
+
+// ---- 記事を解剖 ----
+$('article-btn').onclick = runArticle;
+$('article-input').addEventListener('keydown', e => { if (e.key === 'Enter') runArticle();});
+
+async function runArticle(){
+const url = $('article-input').value.trim();
+if (!url) return;
+const btn = $('article-btn');
+btn.disabled = true;
+$('article-result').innerHTML = '<div class="loading">記事の無料部分を取得しています…</div>';
+try {
+const r = await fetch('/api/article?url=' + encodeURIComponent(url));
+const d = await r.json();
+if (!r.ok) throw new Error(d.error || '取得失敗');
+let html = '<div class="card"><h2 style="margin-top:0">' + esc(d.title) + '</h2>'
++ '<div class="meta">' + yen(d.price) + ' ／ スキ ' + d.likes + (d.author? ' ／ ' + esc(d.author): '') + '</div>'
++ '<div class="grid" style="margin-top:10px">'
++ stat('無料部分の文字数', '約' + d.freeTextChars.toLocaleString() + '字', '公開されている範囲')
++ stat('見出しの数', d.headings.length + ' 件', '無料部分＋有料側の見出し')
++ '</div></div>';
+html += '<div class="card"><h2 style="margin-top:0">構成（目次と有料ライン）</h2>';
+let crossed = false;
+d.headings.forEach(h => {
+if (h.paid &&!crossed) { html += '<div class="paywall">🔒 有料ライン（ここから先は有料部分）</div>'; crossed = true;}
+html += '<div class="heading' + (h.level === 3? ' h3': '') + '">' + esc(h.text) + '</div>';
+});
+if (d.isPaid &&!crossed) html += '<div class="paywall">🔒 有料ライン（取得できた範囲はここまで＝無料部分のみ）</div>';
+if (!d.headings.length) html += '<div class="note">見出しが検出できませんでした。</div>';
+html += '<div class="note" style="margin-top:8px">有料部分の本文は取得していません。見出しだけから構成を表示しています。</div></div>';
+$('article-result').innerHTML = html;
+} catch (e) {
+$('article-result').innerHTML = '<div class="err">取得に失敗しました：' + esc(e.message) + '</div>';
+} finally { btn.disabled = false;}
+}
+</script>
+</body>
+</html>
