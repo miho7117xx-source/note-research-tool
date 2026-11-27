@@ -74,6 +74,9 @@ font-size:15px;font-weight:700;cursor:pointer}
 font-size:14px;font-weight:700;color:var(--muted);cursor:pointer;min-height:44px}
 .mode-tab.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .est-meta{font-size:11px;color:var(--muted);font-weight:400}
+button.back{display:block;width:100%;margin:0 0 12px;padding:12px;min-height:48px;
+border:1.5px solid var(--accent);border-radius:12px;background:#fff;color:var(--accent);
+font-size:15px;font-weight:700;cursor:pointer;text-align:left}
 .hidden{display:none}
 </style>
 </head>
@@ -112,8 +115,9 @@ font-size:14px;font-weight:700;color:var(--muted);cursor:pointer;min-height:44px
 <input type="text" id="article-input" placeholder="note記事のURLを貼る">
 <button class="go" id="article-btn">解剖する</button>
 </div>
-<div class="note" style="margin-top:8px">無料部分を取得して、目次と「有料ライン」の位置を表示します。有料部分の中身は取得しません。</div>
+<div class="note" style="margin-top:8px">記事を取得して、目次と（有料記事の場合は）「有料ライン」の位置を表示します。有料部分の中身は取得しません。</div>
 </div>
+<div id="article-back"></div>
 <div id="article-result"></div>
 </section>
 
@@ -203,13 +207,19 @@ $('genre-input').addEventListener('keydown', e => { if (e.key === 'Enter') runGe
 
 // 有料／無料モード切替
 let genreMode = 'paid';
-function setGenreMode(m){
-genreMode = m;
-$('mode-paid').classList.toggle('active', m === 'paid');
-$('mode-free').classList.toggle('active', m === 'free');
-$('genre-mode-note').textContent = m === 'paid'
+function genreModeNote(m){
+return m === 'paid'
 ? 'どのジャンルでも、その場でnoteの公開検索から有料記事を集めて分析します。'
 : 'どのジャンルでも、その場でnoteの公開検索から無料記事を集めて分析します。無料記事は全文が公開情報なので、締めの誘導など「興味づけ」の型まで見ます。';
+}
+function applyGenreModeUI(){
+$('mode-paid').classList.toggle('active', genreMode === 'paid');
+$('mode-free').classList.toggle('active', genreMode === 'free');
+$('genre-mode-note').textContent = genreModeNote(genreMode);
+}
+function setGenreMode(m){
+genreMode = m;
+applyGenreModeUI();
 if ($('genre-input').value.trim()) runGenre();
 }
 $('mode-paid').onclick = () => { if (genreMode!== 'paid') setGenreMode('paid');};
@@ -218,6 +228,7 @@ $('mode-free').onclick = () => { if (genreMode!== 'free') setGenreMode('free');}
 async function runGenre(){
 const q = $('genre-input').value.trim();
 if (!q) return;
+genreSnapshot = null;
 const mode = genreMode;
 const btn = $('genre-btn');
 btn.disabled = true;
@@ -240,6 +251,8 @@ renderFallback(q, e.message);
 const ARTICLE_PAGE = 5;
 let genreArticles = [];
 let genreShown = 0;
+// ジャンル分析→解剖へ遷移したときの、ジャンル結果の保持状態（戻るボタン用）
+let genreSnapshot = null;
 
 function articleHTML(a){
 let h = '<div class="article">'
@@ -282,11 +295,46 @@ updateMoreButton();
 }
 
 // 分析ボタン → 解剖タブに切り替えて、その記事の解剖をそのまま実行
+// 遷移前にジャンル結果の状態（モード・表示件数・描画HTML）を保持し、戻るボタンで復元する
 function analyzeArticle(url){
+genreSnapshot = {
+mode: genreMode,
+query: $('genre-input').value,
+articles: genreArticles,
+shown: genreShown,
+html: $('genre-result').innerHTML
+};
 switchTab('article');
 $('article-input').value = url;
-runArticle();
+runArticle(true);
 window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// 解剖結果の上部に「ジャンル分析に戻る」ボタンを出す（ジャンル経由のときだけ）
+function renderBackButton(show){
+const wrap = $('article-back');
+wrap.innerHTML = '';
+if (!show ||!genreSnapshot) return;
+const b = document.createElement('button');
+b.type = 'button';
+b.className = 'back';
+b.textContent = '← ジャンル分析に戻る';
+b.onclick = backToGenre;
+wrap.appendChild(b);
+}
+
+// 保持していたジャンル結果を再取得せずそのまま復元する
+function backToGenre(){
+if (genreSnapshot) {
+genreMode = genreSnapshot.mode;
+applyGenreModeUI();
+$('genre-input').value = genreSnapshot.query;
+genreArticles = genreSnapshot.articles;
+genreShown = genreSnapshot.shown;
+$('genre-result').innerHTML = genreSnapshot.html;
+updateMoreButton();
+}
+switchTab('genre');
 }
 $('genre-result').addEventListener('click', e => {
 const readButton = e.target.closest('button.read');
@@ -386,15 +434,16 @@ titlePatterns: null, features: null, featureBase: 0
 }
 
 // ---- 記事を解剖 ----
-$('article-btn').onclick = runArticle;
-$('article-input').addEventListener('keydown', e => { if (e.key === 'Enter') runArticle();});
+$('article-btn').onclick = () => runArticle(false);
+$('article-input').addEventListener('keydown', e => { if (e.key === 'Enter') runArticle(false);});
 
-async function runArticle(){
+async function runArticle(fromGenre){
 const url = $('article-input').value.trim();
 if (!url) return;
 const btn = $('article-btn');
 btn.disabled = true;
-$('article-result').innerHTML = '<div class="loading">記事の無料部分を取得しています…</div>';
+renderBackButton(!!fromGenre);
+$('article-result').innerHTML = '<div class="loading">記事を取得しています…</div>';
 try {
 const r = await fetch('/api/article?url=' + encodeURIComponent(url));
 const d = await r.json();
@@ -407,9 +456,9 @@ let html = '<div class="card"><h2 style="margin-top:0">' + esc(d.title) + '</h2>
 + stat(d.isPaid? '無料部分の文字数': '本文の文字数', '約' + d.freeTextChars.toLocaleString() + '字', '公開されている範囲')
 + (isEstimated
 ? stat('推定ブロック数', blocks.length + ' 件', '見出しがないため段落から推定')
-: stat('見出しの数', d.headings.length + ' 件', '無料部分＋有料側の見出し'))
+: stat('見出しの数', d.headings.length + ' 件', d.isPaid? '無料部分＋有料側の見出し': '全文から検出した見出し'))
 + '</div></div>';
-html += '<div class="card"><h2 style="margin-top:0">構成（目次と有料ライン）</h2>';
+html += '<div class="card"><h2 style="margin-top:0">' + (d.isPaid? '構成（目次と有料ライン）': '構成（目次）') + '</h2>';
 let crossed = false;
 if (isEstimated) {
 html += '<div class="note" style="margin-bottom:8px">見出し（目次）が検出できなかったため、段落の冒頭文から構成を<b>推定</b>して表示しています。実際の見出しではありません。</div>';
@@ -418,7 +467,9 @@ if (b.paid &&!crossed) { html += '<div class="paywall">🔒 有料ライン（�
 html += '<div class="heading">' + esc(b.lead) + ' <span class="est-meta">（推定・約' + b.chars.toLocaleString() + '字）</span></div>';
 });
 if (d.isPaid &&!crossed) html += '<div class="paywall">🔒 有料ライン（取得できた範囲はここまで＝無料部分のみ）</div>';
-html += '<div class="note" style="margin-top:8px">有料部分の本文は取得していません。段落の冒頭文だけから構成を推定しています。</div></div>';
+html += '<div class="note" style="margin-top:8px">' + (d.isPaid
+? '有料部分の本文は取得していません。段落の冒頭文だけから構成を推定しています。'
+: '無料記事のため、公開されている全文を取得しています。段落の冒頭文だけから構成を推定しています。') + '</div></div>';
 } else {
 d.headings.forEach(h => {
 if (h.paid &&!crossed) { html += '<div class="paywall">🔒 有料ライン（ここから先は有料部分）</div>'; crossed = true;}
@@ -426,7 +477,9 @@ html += '<div class="heading' + (h.level === 3? ' h3': '') + '">' + esc(h.text) 
 });
 if (d.isPaid &&!crossed) html += '<div class="paywall">🔒 有料ライン（取得できた範囲はここまで＝無料部分のみ）</div>';
 if (!d.headings.length) html += '<div class="note">見出しが検出できませんでした。</div>';
-html += '<div class="note" style="margin-top:8px">有料部分の本文は取得していません。見出しだけから構成を表示しています。</div></div>';
+html += '<div class="note" style="margin-top:8px">' + (d.isPaid
+? '有料部分の本文は取得していません。見出しだけから構成を表示しています。'
+: '無料記事のため、公開されている全文を取得しています。見出しから構成を表示しています。') + '</div></div>';
 }
 $('article-result').innerHTML = html;
 } catch (e) {
