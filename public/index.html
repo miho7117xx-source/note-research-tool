@@ -44,8 +44,7 @@ font-size:13px;cursor:pointer;color:var(--text)}
 h2{font-size:17px;margin:20px 0 8px}
 .article{padding:10px 0;border-bottom:1px solid var(--border)}
 .article:last-child{border-bottom:none}
-.article a{color:var(--text);text-decoration:none;font-weight:600}
-.article a:hover{color:var(--accent)}
+.article-title{color:var(--text);font-weight:600}
 .meta{font-size:12px;color:var(--muted)}
 .bar-row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:13px}
 .bar-row.lbl{flex:1}
@@ -62,9 +61,11 @@ border-radius:0 8px 8px 0;margin:6px 0;font-weight:600}
 .loading{color:var(--muted);font-size:14px;padding:16px 0}
 .cta{display:block;width:100%;margin-top:18px;padding:16px;border:none;border-radius:14px;
 background:var(--accent);color:#fff;font-size:16px;font-weight:800;cursor:pointer}
-.article .actions{margin-top:8px}
-button.analyze{padding:10px 18px;min-height:44px;border:1.5px solid var(--accent);border-radius:999px;
-background:var(--accent-soft);color:var(--accent);font-size:14px;font-weight:700;cursor:pointer}
+.article .actions{display:flex;gap:8px;margin-top:8px}
+button.read,button.analyze{flex:1;padding:10px 8px;min-height:48px;border:1.5px solid var(--accent);border-radius:12px;
+font-size:14px;font-weight:700;cursor:pointer}
+button.read{background:var(--accent);color:#fff}
+button.analyze{background:#fff;color:var(--accent)}
 button.more{display:block;width:100%;margin-top:12px;padding:12px;min-height:48px;
 border:1.5px solid var(--accent);border-radius:12px;background:#fff;color:var(--accent);
 font-size:15px;font-weight:700;cursor:pointer}
@@ -214,10 +215,15 @@ let genreShown = 0;
 
 function articleHTML(a){
 let h = '<div class="article">'
-+ (a.url? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.title) + '</a>': esc(a.title))
++ '<div class="article-title">' + esc(a.title) + '</div>'
 + '<div class="meta">' + yen(a.price) + ' ／ スキ ' + (a.likes?? '未確認')
 + (a.author? ' ／ ' + esc(a.author): '') + '</div>';
-if (a.url) h += '<div class="actions"><button type="button" class="analyze" data-url="' + esc(a.url) + '">この記事を分析</button></div>';
+if (a.url) {
+h += '<div class="actions">'
++ '<button type="button" class="read" data-url="' + esc(a.url) + '">このノートを読む</button>'
++ '<button type="button" class="analyze" data-url="' + esc(a.url) + '">ノート分析</button>'
++ '</div>';
+}
 return h + '</div>';
 }
 
@@ -255,6 +261,11 @@ runArticle();
 window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 $('genre-result').addEventListener('click', e => {
+const readButton = e.target.closest('button.read');
+if (readButton && readButton.dataset.url) {
+window.open(readButton.dataset.url, '_blank', 'noopener');
+return;
+}
 const b = e.target.closest('button.analyze');
 if (b && b.dataset.url) analyzeArticle(b.dataset.url);
 });
