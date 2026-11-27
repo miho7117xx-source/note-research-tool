@@ -164,6 +164,184 @@ chars: b.text? b.text.length: b.chars || 0,
 });
 }
 
+// ---- タイトル解剖（ルールベース推定） ----
+// タイトル文字列から訴求要素を機械的に抽出する。カテゴリ間で重なった部分は
+// 優先度（実績＞価格＞対象者＞行動＞数字）の高い方を残す。
+const TITLE_ELEMENT_DEFS = [
+{
+kind: 'proof', label: '実績', priority: 0,
+desc: '実績や規模を数字・言葉で示し、信頼感を作っている',
+patterns: [
+/\d[\d,，]*\s*万円?/g,
+/\d[\d,，]*\s*部突破/g,
+/\d[\d,，]*\s*人/g,
+/\d[\d,，]*\s*位/g,
+/フォロワー\s*\d[\d,，]*/g,
+/実績|達成|収益化|稼げた|売れた/g,
+],
+},
+{
+kind: 'price', label: '価格・無料訴求', priority: 1,
+desc: '価格や無料を打ち出し、読む・買うハードルを下げている',
+patterns: [
+/ほぼ無料/g,
+/無料/g,
+/期間限定/g,
+/限定/g,
+/0円/g,
+/\d[\d,，]*円/g,
+],
+},
+{
+kind: 'target', label: '対象者', priority: 2,
+desc: '誰に向けた記事かがタイトルで分かる',
+patterns: [
+/[^\s、。・【】［］｜|／/]{1,8}向け/g,
+/な人(へ|に|こそ)?/g,
+/したい人/g,
+/初心者/g,
+/ワーママ/g,
+/ママ/g,
+/パパ/g,
+/主婦/g,
+/会社員/g,
+/女性/g,
+/男性/g,
+/学生/g,
+/フリーランス/g,
+],
+},
+{
+kind: 'action', label: '行動・手順', priority: 3,
+desc: '読んだ後にやること・手順がイメージできる',
+patterns: [
+/やるべきこと/g,
+/やるべき/g,
+/やること/g,
+/方法/g,
+/手順/g,
+/ステップ/g,
+/やり方/g,
+/コツ/g,
+/始め方/g,
+/書き方/g,
+/作り方/g,
+/ロードマップ/g,
+/チェックリスト/g,
+],
+},
+{
+kind: 'number', label: '数字', priority: 4,
+desc: '具体的な数字で、内容の量や規模がひと目で伝わる',
+patterns: [
+/[0-9０-９][0-9０-９,，]*\s*(?:記事|つ|個|歳|才|年分|年|ヶ月|か月|カ月|日|時間|分|選|回|冊|本|件|問|%|％|倍|ステップ)/g,
+/\d{2,}/g,
+],
+},
+];
+
+export function analyzeTitle(title) {
+const t = String(title || '');
+const candidates = [];
+for (const def of TITLE_ELEMENT_DEFS) {
+for (const re of def.patterns) {
+re.lastIndex = 0;
+let m;
+while ((m = re.exec(t))!== null) {
+if (!m[0]) { re.lastIndex++; continue; }
+candidates.push({
+kind: def.kind, label: def.label, desc: def.desc,
+priority: def.priority, text: m[0],
+start: m.index, end: m.index + m[0].length,
+});
+}
+}
+}
+candidates.sort((a, b) => a.priority - b.priority || a.start - b.start);
+const claimed = [];
+const elements = [];
+for (const c of candidates) {
+if (claimed.some(([s, e]) => c.start < e && s < c.end)) continue;
+claimed.push([c.start, c.end]);
+elements.push(c);
+}
+elements.sort((a, b) => a.start - b.start);
+
+let type = 'その他';
+if (/vs|VS|比較|違い|どっち|対決/.test(t)) type = '比較型';
+else if (/体験談|体験記|実録|やってみた|してみた|やったこと/.test(t)) type = '体験談型';
+else if (elements.some((e) => e.kind === 'proof')) type = '実績型';
+else if (/悩み|困っ|解決|できない|やめたい|不安|つらい|なぜ|どうして/.test(t)) type = '悩み解決型';
+else if (elements.some((e) => e.kind === 'action')) type = '手順型';
+
+return {
+type,
+elements: elements.map((e) => ({ kind: e.kind, label: e.label, text: e.text, desc: e.desc })),
+};
+}
+
+// ---- 設計図（構成マップの圧縮・推定） ----
+// 連続する同じ役割を統合し、7段階を超える場合は文字数の小さい隣接ペアから
+// さらに統合して全体を5〜7段階程度に収める。
+export function buildBlueprint(mapBlocks) {
+if (!mapBlocks ||!mapBlocks.length) return [];
+const stages = [];
+for (const b of mapBlocks) {
+const last = stages[stages.length - 1];
+if (last && last.role === b.role) {
+last.chars += b.chars || 0;
+last.blockNos.push(b.no);
+} else {
+stages.push({ role: b.role, repTitle: b.title, chars: b.chars || 0, blockNos: [b.no] });
+}
+}
+while (stages.length > 7) {
+let mi = 0;
+let mv = Infinity;
+for (let i = 0; i < stages.length - 1; i++) {
+const s = (stages[i].chars || 0) + (stages[i + 1].chars || 0);
+if (s < mv) { mv = s; mi = i; }
+}
+const a = stages[mi];
+const c = stages[mi + 1];
+const main = (c.chars || 0) > (a.chars || 0)? c: a;
+stages.splice(mi, 2, {
+role: main.role,
+repTitle: main.repTitle,
+chars: (a.chars || 0) + (c.chars || 0),
+blockNos: [...a.blockNos, ...c.blockNos],
+});
+}
+const total = stages.reduce((s, x) => s + (x.chars || 0), 0);
+return stages.map((s, i) => ({
+no: i + 1,
+role: s.role,
+repTitle: s.repTitle,
+chars: s.chars,
+share: total? Math.round((s.chars / total) * 100): null,
+blockNos: s.blockNos,
+}));
+}
+
+// ---- 構成テンプレート（持ち帰り用） ----
+// 数字を△に置換し、元の記事の固有表現をそのまま写さない骨組みにする。
+function generalizeText(s) {
+return String(s || '').replace(/[0-9０-９][0-9０-９,，.．]*/g, '△');
+}
+
+export function buildTemplate(title, titleAnalysis, blueprint) {
+const lines = [];
+lines.push('タイトル：【' + titleAnalysis.type + '】' + generalizeText(title));
+for (const s of blueprint || []) {
+let line = s.no + '. ' + s.role;
+if (s.repTitle && s.repTitle!== '（冒頭）') {
+line += '｜見出し例：' + generalizeText(s.repTitle);
+}
+lines.push(line);
+}
+return { titleType: titleAnalysis.type, lines, text: lines.join('\n') };
+}
+
 // ---- 記事の解剖 ----
 export function extractKey(input) {
 if (!input) return null;
@@ -309,9 +487,16 @@ chars: b.chars,
 mapBlocks = buildMapBlocks(raw);
 }
 
+const titleAnalysis = analyzeTitle(d.name || '');
+const blueprint = buildBlueprint(mapBlocks);
+const template = buildTemplate(d.name || '', titleAnalysis, blueprint);
+
 return {
 key,
 mapBlocks,
+titleAnalysis,
+blueprint,
+template,
 title: d.name || '',
 author: (d.user && (d.user.nickname || d.user.name)) || '',
 urlname: (d.user && d.user.urlname) || '',

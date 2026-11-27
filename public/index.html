@@ -82,6 +82,18 @@ font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:c
 border:1px solid var(--border);border-radius:999px;padding:2px 8px;margin-top:2px}
 .map-title{flex:1;font-weight:600}
 .map-paid{flex:none;font-size:11px;color:var(--muted);margin-top:3px}
+.title-el{display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:14px}
+.title-el:last-child{border-bottom:none}
+.title-el .tx{font-weight:700;white-space:nowrap}
+.title-el .ds{color:var(--muted);font-size:12px}
+.type-line{font-size:15px;margin:4px 0 8px}
+.type-line b{color:var(--accent)}
+.stage-share{flex:none;font-size:12px;color:var(--muted);margin-top:3px;white-space:nowrap}
+.tpl{background:var(--accent-soft);border-radius:12px;padding:12px 14px;font-size:14px;
+white-space:pre-wrap;word-break:break-word;margin:8px 0}
+button.copy{display:block;width:100%;padding:12px;min-height:48px;margin-top:8px;
+border:1.5px solid var(--accent);border-radius:12px;background:var(--accent);color:#fff;
+font-size:15px;font-weight:700;cursor:pointer}
 .backbar{position:sticky;top:8px;z-index:30;margin:0 0 12px}
 button.back{display:inline-block;padding:10px 18px;min-height:44px;
 border:1.5px solid var(--accent);border-radius:999px;background:#fff;color:var(--accent);
@@ -455,10 +467,77 @@ svg += '<text x="' + x(i).toFixed(1) + '" y="' + (y(b.score) - 10).toFixed(1) + 
 return svg + '</svg>';
 }
 
+// ---- タイトル解剖（推定） ----
+// 訴求要素とタイトルの型はサーバー側でルールベース推定したもの（d.titleAnalysis）。
+function renderTitleSection(d){
+const ta = d.titleAnalysis;
+if (!ta) return '';
+let html = '<div class="card"><h2 style="margin-top:0">タイトル解剖（推定）</h2>'
++ '<div class="note" style="margin-bottom:6px">タイトルの文字列から訴求要素を機械的に拾った<b>推定</b>です。</div>'
++ '<div class="type-line">タイトルの型：<b>【' + esc(ta.type) + '】</b></div>';
+if (ta.elements && ta.elements.length) {
+ta.elements.forEach(e => {
+html += '<div class="title-el"><span class="role-chip">' + esc(e.label) + '</span>'
++ '<span><span class="tx">「' + esc(e.text) + '」</span><br><span class="ds">' + esc(e.desc) + '</span></span></div>';
+});
+} else {
+html += '<div class="note">目立った訴求要素（数字・対象者・価格訴求など）は検出できませんでした。</div>';
+}
+return html + '</div>';
+}
+
+// ---- 設計図と構成テンプレート（推定） ----
+// 設計図はサーバー側で構成マップを圧縮したもの（d.blueprint）。
+// テンプレートは数字を△に置換した骨組みで、コピーして持ち帰れる。
+let templateText = '';
+async function copyTemplate(btn){
+if (!templateText) return;
+try {
+if (navigator.clipboard && navigator.clipboard.writeText) {
+await navigator.clipboard.writeText(templateText);
+} else { throw new Error('no clipboard api'); }
+} catch (e) {
+const ta = document.createElement('textarea');
+ta.value = templateText;
+ta.style.position = 'fixed'; ta.style.opacity = '0';
+document.body.appendChild(ta);
+ta.select();
+try { document.execCommand('copy'); } catch (e2) {}
+document.body.removeChild(ta);
+}
+const orig = btn.textContent;
+btn.textContent = 'コピーしました ✓';
+setTimeout(() => { btn.textContent = orig; }, 2000);
+}
+
+function renderBlueprintSection(d){
+const bp = d.blueprint || [];
+if (!bp.length) return '';
+templateText = (d.template && d.template.text) || '';
+let html = '<div class="card"><h2 style="margin-top:0">設計図（推定）</h2>'
++ '<div class="note" style="margin-bottom:8px">構成マップを大きな段階に圧縮した<b>推定</b>です。文字数割合は取得できた範囲の本文から算出しています'
++ (d.isPaid? '（有料部分の本文は取得していないため、割合には含まれません）': '') + '。</div>';
+bp.forEach(s => {
+html += '<div class="map-block">'
++ '<span class="map-no">' + s.no + '</span>'
++ '<span class="role-chip">' + esc(s.role) + '</span>'
++ '<span class="map-title">' + esc(s.repTitle || '') + '</span>'
++ '<span class="stage-share">' + (s.share == null? '': '全体の約' + s.share + '%') + '<br>約' + (s.chars || 0).toLocaleString() + '字</span>'
++ '</div>';
+});
+if (templateText) {
+html += '<h2 style="margin:18px 0 4px">構成テンプレート（持ち帰り用）</h2>'
++ '<div class="note">この記事の型を、数字を△に置き換えた骨組みにしました。自分のジャンルの言葉に置き換えて使えます。</div>'
++ '<div class="tpl">' + esc(templateText) + '</div>'
++ '<button type="button" class="copy" onclick="copyTemplate(this)">テンプレートをコピー</button>';
+}
+return html + '</div>';
+}
+
 function renderMapSection(d){
 const blocks = d.mapBlocks || [];
 if (!blocks.length) return '';
-let html = '<div class="card"><h2 style="margin-top:0">構成マップ（推定）</h2>'
+let html = '<div class="card"><h2 style="margin-top:0">詳しい構成マップ（推定）</h2>'
 + '<div class="note" style="margin-bottom:8px">構成と本文の言葉から<b>推定</b>したイメージです。実測ではありません。各ブロックの役割ラベルも推定です。</div>';
 blocks.forEach(b => {
 html += '<div class="map-block' + (b.level === 3? ' h3': '') + '">'
@@ -506,6 +585,7 @@ let html = '<div class="card"><h2 style="margin-top:0">' + esc(d.title) + '</h2>
 ? stat('推定ブロック数', blocks.length + ' 件', '見出しがないため段落から推定')
 : stat('見出しの数', d.headings.length + ' 件', d.isPaid? '無料部分＋有料側の見出し': '全文から検出した見出し'))
 + '</div></div>';
+html += renderTitleSection(d);
 html += '<div class="card"><h2 style="margin-top:0">' + (d.isPaid? '構成（目次と有料ライン）': '構成（目次）') + '</h2>';
 let crossed = false;
 if (isEstimated) {
@@ -529,6 +609,7 @@ html += '<div class="note" style="margin-top:8px">' + (d.isPaid
 ? '有料部分の本文は取得していません。見出しだけから構成を表示しています。'
 : '無料記事のため、公開されている全文を取得しています。見出しから構成を表示しています。') + '</div></div>';
 }
+html += renderBlueprintSection(d);
 html += renderMapSection(d);
 $('article-result').innerHTML = html;
 } catch (e) {
