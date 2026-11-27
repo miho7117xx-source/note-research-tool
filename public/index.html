@@ -62,6 +62,12 @@ border-radius:0 8px 8px 0;margin:6px 0;font-weight:600}
 .loading{color:var(--muted);font-size:14px;padding:16px 0}
 .cta{display:block;width:100%;margin-top:18px;padding:16px;border:none;border-radius:14px;
 background:var(--accent);color:#fff;font-size:16px;font-weight:800;cursor:pointer}
+.article .actions{margin-top:8px}
+button.analyze{padding:10px 18px;min-height:44px;border:1.5px solid var(--accent);border-radius:999px;
+background:var(--accent-soft);color:var(--accent);font-size:14px;font-weight:700;cursor:pointer}
+button.more{display:block;width:100%;margin-top:12px;padding:12px;min-height:48px;
+border:1.5px solid var(--accent);border-radius:12px;background:#fff;color:var(--accent);
+font-size:15px;font-weight:700;cursor:pointer}
 .hidden{display:none}
 </style>
 </head>
@@ -201,6 +207,58 @@ renderFallback(q, e.message);
 } finally { btn.disabled = false;}
 }
 
+// ---- 人気記事リスト（5件ずつ表示＋各記事の分析ボタン） ----
+const ARTICLE_PAGE = 5;
+let genreArticles = [];
+let genreShown = 0;
+
+function articleHTML(a){
+let h = '<div class="article">'
++ (a.url? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.title) + '</a>': esc(a.title))
++ '<div class="meta">' + yen(a.price) + ' ／ スキ ' + (a.likes?? '未確認')
++ (a.author? ' ／ ' + esc(a.author): '') + '</div>';
+if (a.url) h += '<div class="actions"><button type="button" class="analyze" data-url="' + esc(a.url) + '">この記事を分析</button></div>';
+return h + '</div>';
+}
+
+function updateMoreButton(){
+const wrap = $('article-more-wrap');
+if (!wrap) return;
+const total = genreArticles.length;
+if (total <= ARTICLE_PAGE) { wrap.innerHTML = ''; return; }
+if (genreShown < total) {
+wrap.innerHTML = '<button type="button" class="more" id="more-btn">もっと見る（あと' + (total - genreShown) + '件）</button>';
+} else {
+wrap.innerHTML = '<button type="button" class="more" id="more-btn">閉じる（最初の' + ARTICLE_PAGE + '件だけ表示）</button>';
+}
+$('more-btn').onclick = (genreShown < total)? showMoreArticles: collapseArticles;
+}
+
+function showMoreArticles(){
+const next = genreArticles.slice(genreShown, genreShown + ARTICLE_PAGE);
+genreShown += next.length;
+$('article-list').insertAdjacentHTML('beforeend', next.map(articleHTML).join(''));
+updateMoreButton();
+}
+
+function collapseArticles(){
+genreShown = Math.min(ARTICLE_PAGE, genreArticles.length);
+$('article-list').innerHTML = genreArticles.slice(0, genreShown).map(articleHTML).join('');
+updateMoreButton();
+}
+
+// 分析ボタン → 解剖タブに切り替えて、その記事の解剖をそのまま実行
+function analyzeArticle(url){
+switchTab('article');
+$('article-input').value = url;
+runArticle();
+window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('genre-result').addEventListener('click', e => {
+const b = e.target.closest('button.analyze');
+if (b && b.dataset.url) analyzeArticle(b.dataset.url);
+});
+
 function renderGenre(d, isFallback){
 const s = d.summary;
 let html = '';
@@ -213,14 +271,11 @@ html += '<div class="card"><h2 style="margin-top:0">ジャンルのサマリー�
 s.freeCharsAvg? ('上位' + s.freeCharsBase + '記事の無料部分から算出'): '取得できませんでした')
 + '</div><div class="note" style="margin-top:8px">' + esc(d.note || '') + '</div></div>';
 
-html += '<div class="card"><h2 style="margin-top:0">人気記事（スキ数順）</h2>';
-d.articles.forEach(a => {
-html += '<div class="article">'
-+ (a.url? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.title) + '</a>': esc(a.title))
-+ '<div class="meta">' + yen(a.price) + ' ／ スキ ' + (a.likes?? '未確認')
-+ (a.author? ' ／ ' + esc(a.author): '') + '</div></div>';
-});
-html += '</div>';
+genreArticles = d.articles || [];
+genreShown = Math.min(ARTICLE_PAGE, genreArticles.length);
+html += '<div class="card"><h2 style="margin-top:0">人気記事（スキ数順）</h2><div id="article-list">';
+genreArticles.slice(0, genreShown).forEach(a => { html += articleHTML(a); });
+html += '</div><div id="article-more-wrap"></div></div>';
 
 if (d.titlePatterns && d.titlePatterns.base) {
 const t = d.titlePatterns;
@@ -242,6 +297,7 @@ html += '<div class="note">無料部分の文章から読み取れる特徴を�
 
 html += '<button class="cta" onclick="alert(\'自己分析ツールは次のステップで準備中です\')">次は、あなたの強みを分析する →</button>';
 $('genre-result').innerHTML = html;
+updateMoreButton();
 }
 
 function stat(k, v, n){
