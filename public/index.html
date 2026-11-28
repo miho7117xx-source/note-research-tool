@@ -89,11 +89,24 @@ border:1px solid var(--border);border-radius:999px;padding:2px 8px;margin-top:2p
 .type-line{font-size:15px;margin:4px 0 8px}
 .type-line b{color:var(--accent)}
 .stage-share{flex:none;font-size:12px;color:var(--muted);margin-top:3px;white-space:nowrap}
-.tpl{background:var(--accent-soft);border-radius:12px;padding:12px 14px;font-size:14px;
-white-space:pre-wrap;word-break:break-word;margin:8px 0}
-button.copy{display:block;width:100%;padding:12px;min-height:48px;margin-top:8px;
-border:1.5px solid var(--accent);border-radius:12px;background:var(--accent);color:#fff;
-font-size:15px;font-weight:700;cursor:pointer}
+details.stage{border-bottom:1px solid var(--border)}
+details.stage:last-child{border-bottom:none}
+details.stage summary{display:flex;align-items:flex-start;gap:8px;padding:9px 0;
+cursor:pointer;list-style:none;font-size:14px}
+details.stage summary::-webkit-details-marker{display:none}
+.stage-detail{padding:2px 0 8px 30px}
+.stage-detail .map-block:last-child{border-bottom:none}
+.expand-hint{flex:none;font-size:11px;font-weight:700;color:var(--accent);margin-top:4px;white-space:nowrap}
+.closing{background:var(--accent-soft);border-radius:12px;padding:12px 14px;font-size:14px;margin:8px 0}
+.pw-role{padding:7px 0;border-bottom:1px solid var(--border);font-size:14px}
+.pw-role:last-child{border-bottom:none}
+.pw-role .titles{color:var(--muted);font-size:12px;margin-top:2px}
+.psych-flow{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;margin:10px 0 4px}
+.psych-step{text-align:center;min-width:56px}
+.psych-chip{display:inline-block;padding:6px 14px;border-radius:999px;background:var(--accent);
+color:#fff;font-size:14px;font-weight:800}
+.psych-role{font-size:10px;color:var(--muted);margin-top:3px;line-height:1.3}
+.psych-arrow{color:var(--accent);font-weight:800;font-size:15px;margin-top:6px}
 .backbar{position:sticky;top:8px;z-index:30;margin:0 0 12px}
 button.back{display:inline-block;padding:10px 18px;min-height:44px;
 border:1.5px solid var(--accent);border-radius:999px;background:#fff;color:var(--accent);
@@ -104,8 +117,7 @@ font-size:14px;font-weight:700;cursor:pointer;box-shadow:var(--shadow)}
 <body>
 <div class="wrap">
 <h1>note市場リサーチツール <span style="color:var(--accent)">2.0</span></h1>
-<div class="sub">売れているnoteの傾向を、公開データでリサーチ＆解剖。<br>
-<span class="promise">＼note難民からの解放／</span> 売れてる記事は、いまから調べます。</div>
+<div class="sub">売れているnoteの傾向を、公開データでリサーチ＆解剖。</div>
 
 <div class="tabs">
 <button class="tab active" id="tab-genre">ジャンル分析</button>
@@ -446,27 +458,6 @@ titlePatterns: null, features: null, featureBase: 0
 }, true);
 }
 
-// ---- 構成マップと感情の動き（推定） ----
-// 役割ラベル・感情スコアはサーバー側でルールベース推定したもの（d.mapBlocks）。
-// 有料ライン以降のブロックは score が null なので、グラフは取得範囲で打ち切る。
-function buildEmotionSVG(scored){
-const W = 640, H = 200, padL = 8, padR = 8, padT = 28, padB = 24;
-const iw = W - padL - padR, ih = H - padT - padB;
-const x = (i) => padL + (scored.length === 1? iw / 2: iw * i / (scored.length - 1));
-const y = (s) => padT + ih * (1 - (s + 1) / 2);
-const pts = scored.map((b, i) => x(i).toFixed(1) + ',' + y(b.score).toFixed(1)).join(' ');
-let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img" aria-label="感情の動き（推定）のグラフ">';
-svg += '<line x1="' + padL + '" y1="' + y(0).toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y(0).toFixed(1) + '" stroke="#f3d3dd" stroke-width="1.5" stroke-dasharray="5 4"/>';
-svg += '<text x="' + padL + '" y="16" font-size="12" fill="#8a6b78">前向き</text>';
-svg += '<text x="' + padL + '" y="' + (H - 6) + '" font-size="12" fill="#8a6b78">不安・悩み寄り</text>';
-svg += '<polyline points="' + pts + '" fill="none" stroke="#e14e86" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
-scored.forEach((b, i) => {
-svg += '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(b.score).toFixed(1) + '" r="4.5" fill="#fff" stroke="#e14e86" stroke-width="2.5"/>';
-svg += '<text x="' + x(i).toFixed(1) + '" y="' + (y(b.score) - 10).toFixed(1) + '" font-size="11" fill="#8a6b78" text-anchor="middle">' + b.no + '</text>';
-});
-return svg + '</svg>';
-}
-
 // ---- タイトル解剖（推定） ----
 // 訴求要素とタイトルの型はサーバー側でルールベース推定したもの（d.titleAnalysis）。
 function renderTitleSection(d){
@@ -486,60 +477,34 @@ html += '<div class="note">目立った訴求要素（数字・対象者・価�
 return html + '</div>';
 }
 
-// ---- 設計図と構成テンプレート（推定） ----
-// 設計図はサーバー側で構成マップを圧縮したもの（d.blueprint）。
-// テンプレートは数字を△に置換した骨組みで、コピーして持ち帰れる。
-let templateText = '';
-async function copyTemplate(btn){
-if (!templateText) return;
-try {
-if (navigator.clipboard && navigator.clipboard.writeText) {
-await navigator.clipboard.writeText(templateText);
-} else { throw new Error('no clipboard api'); }
-} catch (e) {
-const ta = document.createElement('textarea');
-ta.value = templateText;
-ta.style.position = 'fixed'; ta.style.opacity = '0';
-document.body.appendChild(ta);
-ta.select();
-try { document.execCommand('copy'); } catch (e2) {}
-document.body.removeChild(ta);
-}
-const orig = btn.textContent;
-btn.textContent = 'コピーしました ✓';
-setTimeout(() => { btn.textContent = orig; }, 2000);
-}
-
-function renderBlueprintSection(d){
+// ---- 構成（推定） ----
+// 設計図の段階表示を主にした一本化セクション。各段階はサーバー側で
+// 構成マップを圧縮したもの（d.blueprint）で、段階を展開すると内訳の
+// 見出し・ブロック（d.mapBlocks）が見える。詳細データは捨てず畳むだけ。
+function renderStructureSection(d){
 const bp = d.blueprint || [];
+const blocks = d.mapBlocks || [];
 if (!bp.length) return '';
-templateText = (d.template && d.template.text) || '';
-let html = '<div class="card"><h2 style="margin-top:0">設計図（推定）</h2>'
-+ '<div class="note" style="margin-bottom:8px">構成マップを大きな段階に圧縮した<b>推定</b>です。文字数割合は取得できた範囲の本文から算出しています'
-+ (d.isPaid? '（有料部分の本文は取得していないため、割合には含まれません）': '') + '。</div>';
+const byNo = {};
+blocks.forEach(b => { byNo[b.no] = b; });
+let html = '<div class="card"><h2 style="margin-top:0">構成（推定）</h2>';
+if (d.structureSource === 'estimated') {
+html += '<div class="note" style="margin-bottom:8px">見出し（目次）が検出できなかったため、段落の冒頭文から構成を<b>推定</b>して表示しています。実際の見出しではありません。</div>';
+} else {
+html += '<div class="note" style="margin-bottom:8px">記事の構成を大きな段階にまとめた<b>推定</b>です。各段階を開くと、内訳の見出しが見えます。役割ラベルも推定です。</div>';
+}
 bp.forEach(s => {
-html += '<div class="map-block">'
+const members = (s.blockNos || []).map(n => byNo[n]).filter(Boolean);
+html += '<details class="stage"><summary>'
 + '<span class="map-no">' + s.no + '</span>'
 + '<span class="role-chip">' + esc(s.role) + '</span>'
 + '<span class="map-title">' + esc(s.repTitle || '') + '</span>'
 + '<span class="stage-share">' + (s.share == null? '': '全体の約' + s.share + '%') + '<br>約' + (s.chars || 0).toLocaleString() + '字</span>'
-+ '</div>';
-});
-if (templateText) {
-html += '<h2 style="margin:18px 0 4px">構成テンプレート（持ち帰り用）</h2>'
-+ '<div class="note">この記事の型を、数字を△に置き換えた骨組みにしました。自分のジャンルの言葉に置き換えて使えます。</div>'
-+ '<div class="tpl">' + esc(templateText) + '</div>'
-+ '<button type="button" class="copy" onclick="copyTemplate(this)">テンプレートをコピー</button>';
-}
-return html + '</div>';
-}
-
-function renderMapSection(d){
-const blocks = d.mapBlocks || [];
-if (!blocks.length) return '';
-let html = '<div class="card"><h2 style="margin-top:0">詳しい構成マップ（推定）</h2>'
-+ '<div class="note" style="margin-bottom:8px">構成と本文の言葉から<b>推定</b>したイメージです。実測ではありません。各ブロックの役割ラベルも推定です。</div>';
-blocks.forEach(b => {
++ '<span class="expand-hint">内訳▾</span>'
++ '</summary><div class="stage-detail">';
+let crossed = false;
+members.forEach(b => {
+if (d.isPaid && b.paid &&!crossed) { html += '<div class="paywall">🔒 有料ライン（ここから先は有料部分）</div>'; crossed = true;}
 html += '<div class="map-block' + (b.level === 3? ' h3': '') + '">'
 + '<span class="map-no">' + b.no + '</span>'
 + '<span class="role-chip">' + esc(b.role) + '</span>'
@@ -547,18 +512,76 @@ html += '<div class="map-block' + (b.level === 3? ' h3': '') + '">'
 + (b.paid? '<span class="map-paid">🔒 有料部分（本文未取得）</span>': '')
 + '</div>';
 });
-html += '<h2 style="margin:18px 0 4px">感情の動き（推定）</h2>';
-const scored = [];
-for (const b of blocks) { if (b.score === null) break; scored.push(b);}
-if (scored.length >= 2) {
-html += buildEmotionSVG(scored);
-} else {
-html += '<div class="note">感情の動きを描けるブロックが不足しています。</div>';
-}
+if (!members.length) html += '<div class="note">内訳はありません。</div>';
+html += '</div></details>';
+});
 html += '<div class="note" style="margin-top:8px">' + (d.isPaid
-? '有料記事のため、取得できた無料部分だけから推定しています。グラフはここまでが取得できた範囲です（有料部分の本文は取得していません）。'
-: '無料記事のため、公開されている全文から推定しています。') + '</div></div>';
+? '有料部分の本文は取得していません。見出しと無料部分だけから構成を表示しています。'
+: '無料記事のため、公開されている全文を取得しています。見出しから構成を表示しています。') + '</div></div>';
 return html;
+}
+
+// ---- 有料ライン解剖（有料記事のみ・推定） ----
+// 無料部分で何を渡しているか、有料ライン直前の締め方、有料側の見出し
+// （＝有料部分で予告されていること）をサーバー側の集計（d.paywallAnalysis）で見せる。
+function renderPaywallSection(d){
+const pw = d.paywallAnalysis;
+if (!d.isPaid ||!pw) return '';
+let html = '<div class="card"><h2 style="margin-top:0">有料ライン解剖（推定）</h2>'
++ '<div class="note" style="margin-bottom:8px">無料部分と有料側の見出しから、売り方の設計を<b>推定</b>したものです。有料部分の本文は取得していません。</div>'
++ '<div class="grid">'
++ stat('販売価格', yen(d.price), '')
++ stat('無料部分の文字数', '約' + d.freeTextChars.toLocaleString() + '字', '公開されている範囲')
++ '</div>'
++ '<h2 style="margin:16px 0 4px">無料部分で渡しているもの</h2>';
+if (pw.freeRoles && pw.freeRoles.length) {
+pw.freeRoles.forEach(r => {
+html += '<div class="pw-role"><span class="role-chip">' + esc(r.role) + '</span> <span class="cnt">' + r.count + 'ブロック</span>'
++ (r.titles && r.titles.length? '<div class="titles">例：' + r.titles.map(t => esc(t)).join('／') + '</div>': '')
++ '</div>';
+});
+} else {
+html += '<div class="note">無料部分のブロックが取得できませんでした。</div>';
+}
+html += '<h2 style="margin:16px 0 4px">有料ライン直前の締め方</h2>';
+if (pw.lastFreeBlock) {
+html += '<div class="note">無料部分の最後のブロック：<b>' + esc(pw.lastFreeBlock.role) + '</b>（' + esc(pw.lastFreeBlock.title) + '）</div>';
+}
+if (pw.closingText) {
+html += '<div class="closing">' + esc(pw.closingText) + '</div>'
++ '<div class="note">↑ 無料部分の最後の文です。ここで読者の関心を有料部分へつないでいます（推定）。</div>';
+} else {
+html += '<div class="note">無料部分の本文が取得できませんでした。</div>';
+}
+html += '<h2 style="margin:16px 0 4px">有料側の見出し（予告されていること）</h2>';
+if (pw.paidHeadings && pw.paidHeadings.length) {
+pw.paidHeadings.forEach(h => {
+html += '<div class="heading' + (h.level === 3? ' h3': '') + '">' + esc(h.text) + '</div>';
+});
+html += '<div class="note" style="margin-top:6px">有料部分の中身は見えませんが、見出しが「買うと何が分かるか」を予告しています。</div>';
+} else {
+html += '<div class="note">' + (pw.boundaryFound
+? '有料側に見出しは検出できませんでした。'
+: '有料ラインの位置が特定できなかったため、有料側の見出しを切り分けられませんでした。') + '</div>';
+}
+return html + '</div>';
+}
+
+// ---- 読者心理の流れ（推定） ----
+// 設計図の段階の役割から推定した心理変化の連なり（d.psychFlow）。
+// 実測ではなく、文章構成から推定したイメージとして明記する。
+function renderPsychSection(d){
+const flow = d.psychFlow || [];
+if (!flow.length) return '';
+let html = '<div class="card"><h2 style="margin-top:0">読者心理の流れ（推定）</h2>'
++ '<div class="note">文章構成から推定した心理変化のイメージです。実際の読者心理を測定したものではありません。</div>'
++ '<div class="psych-flow">';
+flow.forEach((f, i) => {
+if (i > 0) html += '<span class="psych-arrow">→</span>';
+html += '<div class="psych-step"><span class="psych-chip">' + esc(f.psych) + '</span>'
++ '<div class="psych-role">' + esc(f.role) + '</div></div>';
+});
+return html + '</div></div>';
 }
 
 // ---- 記事を解剖 ----
@@ -586,31 +609,9 @@ let html = '<div class="card"><h2 style="margin-top:0">' + esc(d.title) + '</h2>
 : stat('見出しの数', d.headings.length + ' 件', d.isPaid? '無料部分＋有料側の見出し': '全文から検出した見出し'))
 + '</div></div>';
 html += renderTitleSection(d);
-html += '<div class="card"><h2 style="margin-top:0">' + (d.isPaid? '構成（目次と有料ライン）': '構成（目次）') + '</h2>';
-let crossed = false;
-if (isEstimated) {
-html += '<div class="note" style="margin-bottom:8px">見出し（目次）が検出できなかったため、段落の冒頭文から構成を<b>推定</b>して表示しています。実際の見出しではありません。</div>';
-blocks.forEach(b => {
-if (d.isPaid && b.paid &&!crossed) { html += '<div class="paywall">🔒 有料ライン（ここから先は有料部分）</div>'; crossed = true;}
-html += '<div class="heading">' + esc(b.lead) + ' <span class="est-meta">（推定・約' + b.chars.toLocaleString() + '字）</span></div>';
-});
-if (d.isPaid &&!crossed) html += '<div class="paywall">🔒 有料ライン（取得できた範囲はここまで＝無料部分のみ）</div>';
-html += '<div class="note" style="margin-top:8px">' + (d.isPaid
-? '有料部分の本文は取得していません。段落の冒頭文だけから構成を推定しています。'
-: '無料記事のため、公開されている全文を取得しています。段落の冒頭文だけから構成を推定しています。') + '</div></div>';
-} else {
-d.headings.forEach(h => {
-if (d.isPaid && h.paid &&!crossed) { html += '<div class="paywall">🔒 有料ライン（ここから先は有料部分）</div>'; crossed = true;}
-html += '<div class="heading' + (h.level === 3? ' h3': '') + '">' + esc(h.text) + '</div>';
-});
-if (d.isPaid &&!crossed) html += '<div class="paywall">🔒 有料ライン（取得できた範囲はここまで＝無料部分のみ）</div>';
-if (!d.headings.length) html += '<div class="note">見出しが検出できませんでした。</div>';
-html += '<div class="note" style="margin-top:8px">' + (d.isPaid
-? '有料部分の本文は取得していません。見出しだけから構成を表示しています。'
-: '無料記事のため、公開されている全文を取得しています。見出しから構成を表示しています。') + '</div></div>';
-}
-html += renderBlueprintSection(d);
-html += renderMapSection(d);
+html += renderStructureSection(d);
+html += renderPaywallSection(d);
+html += renderPsychSection(d);
 $('article-result').innerHTML = html;
 } catch (e) {
 $('article-result').innerHTML = '<div class="err">取得に失敗しました：' + esc(e.message) + '</div>';

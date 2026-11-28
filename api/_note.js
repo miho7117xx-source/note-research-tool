@@ -66,44 +66,8 @@ n.user && n.user.urlname && n.key
 };
 }
 
-// ---- 構成マップ／感情の動き（推定） ----
-// すべてルールベースの推定。役割ラベルは見出し・冒頭文のキーワードと位置から、
-// 感情スコアは取得済み本文に含まれる感情語の濃さから算出する。
-// 本文が取得できないブロック（有料ライン以降）はスコアを付けない（null）。
-const NEG_WORDS = [
-'不安', '悩み', '悩ん', '悩ま', '困っ', 'つらい', '辛い', '疲れ', '失敗', '後悔',
-'怖い', '恐怖', '苦し', '限界', '無理', 'できない', 'ダメ', '落ち込', '涙',
-'孤独', '焦り', 'ストレス', '痛い', '最悪', '絶望', '諦め', '心配', 'しんどい',
-'きつい', '病気', '不満', '泣き', '泣い', '暗い',
-];
-const POS_WORDS = [
-'できる', '解決', '方法', 'コツ', '成功', '幸せ', '嬉しい', '楽しい', '楽し',
-'安心', '変わる', '変わり', '成長', '夢', '希望', '自由', '笑顔', 'ありがとう',
-'感謝', '達成', '成果', '改善', '簡単', 'ステップ', 'ポイント', '大丈夫',
-'好き', 'ワクワク', '明るい', '充実', '自信', 'おすすめ', '効果', '実感',
-'素敵', '最高',
-];
-
-function countWordOccurrences(text, words) {
-let n = 0;
-for (const w of words) {
-let i = 0;
-while ((i = text.indexOf(w, i))!== -1) {
-n++;
-i += w.length;
-}
-}
-return n;
-}
-
-// 戻り値: { score: -1（不安・悩み寄り）〜 +1（前向き）, pos, neg }
-function emotionScore(text) {
-const pos = countWordOccurrences(text, POS_WORDS);
-const neg = countWordOccurrences(text, NEG_WORDS);
-if (pos + neg === 0) return { score: 0, pos, neg };
-return { score: Math.round(((pos - neg) / (pos + neg)) * 100) / 100, pos, neg };
-}
-
+// ---- 構成マップ（推定） ----
+// すべてルールベースの推定。役割ラベルは見出し・冒頭文のキーワードと位置から付ける。
 const ROLE_RE = {
 cta: /フォロー|購入|有料記事|有料note|公式LINE|LINE登録|登録して|申し込|メンバーシップ|マガジン|購読|プロフィール|リンクから|こちらから|チェックして/,
 proof: /実績|結果|収益|売上|達成|事例|証拠|データ|数字で|万円|績を|績は/,
@@ -141,23 +105,11 @@ function buildMapBlocks(raw) {
 const total = raw.length;
 return raw.slice(0, 40).map((b, i) => {
 const roleText = (b.title || '') + '\n' + (b.text? b.text.slice(0, 300): '');
-let score = null;
-let posWords = 0;
-let negWords = 0;
-if (b.text != null) {
-const s = emotionScore(b.text);
-score = s.score;
-posWords = s.pos;
-negWords = s.neg;
-}
 return {
 no: i + 1,
 title: b.title,
 level: b.level || 2,
 role: assignRole(roleText, i, total),
-score,
-posWords,
-negWords,
 paid: !!b.paid,
 chars: b.text? b.text.length: b.chars || 0,
 };
@@ -166,7 +118,7 @@ chars: b.text? b.text.length: b.chars || 0,
 
 // ---- タイトル解剖（ルールベース推定） ----
 // タイトル文字列から訴求要素を機械的に抽出する。カテゴリ間で重なった部分は
-// 優先度（実績＞価格＞対象者＞行動＞数字）の高い方を残す。
+// 優先度（実績＞価格＞特典＞原因提示・呼びかけ＞対象者＞行動＞数字）の高い方を残す。
 const TITLE_ELEMENT_DEFS = [
 {
 kind: 'proof', label: '実績', priority: 0,
@@ -193,7 +145,36 @@ patterns: [
 ],
 },
 {
-kind: 'target', label: '対象者', priority: 2,
+kind: 'bonus', label: '特典訴求', priority: 2,
+desc: 'プロンプトやテンプレートなど具体的な提供物を打ち出し、読む価値を具体化している',
+patterns: [
+/プロンプト(あり|付き|つき)/g,
+/(テンプレ|テンプレート)(付き|つき|あり)/g,
+/特典(付き|つき|あり)?/g,
+/プレゼント/g,
+/ワークシート/g,
+/チェックリスト(付き|つき|あり)/g,
+],
+},
+{
+kind: 'cause', label: '原因提示', priority: 3,
+desc: '読者が気づいていない原因を提示し、「なぜ？」を作っている',
+patterns: [
+/原因は「[^」]{1,20}」/g,
+/原因は[^、。・｜|\s]{1,15}/g,
+/理由は「[^」]{1,20}」/g,
+/理由は[^、。・｜|\s]{1,15}/g,
+],
+},
+{
+kind: 'appeal', label: '呼びかけ', priority: 3,
+desc: '特定の読者に直接呼びかけ、「自分のことだ」と思わせている',
+patterns: [
+/[^\s、。・【】［］｜|]{2,24}人へ/g,
+],
+},
+{
+kind: 'target', label: '対象者', priority: 4,
 desc: '誰に向けた記事かがタイトルで分かる',
 patterns: [
 /[^\s、。・【】［］｜|／/]{1,8}向け/g,
@@ -212,7 +193,7 @@ patterns: [
 ],
 },
 {
-kind: 'action', label: '行動・手順', priority: 3,
+kind: 'action', label: '行動・手順', priority: 5,
 desc: '読んだ後にやること・手順がイメージできる',
 patterns: [
 /やるべきこと/g,
@@ -231,7 +212,7 @@ patterns: [
 ],
 },
 {
-kind: 'number', label: '数字', priority: 4,
+kind: 'number', label: '数字', priority: 6,
 desc: '具体的な数字で、内容の量や規模がひと目で伝わる',
 patterns: [
 /[0-9０-９][0-9０-９,，]*\s*(?:記事|つ|個|歳|才|年分|年|ヶ月|か月|カ月|日|時間|分|選|回|冊|本|件|問|%|％|倍|ステップ)/g,
@@ -269,9 +250,12 @@ elements.sort((a, b) => a.start - b.start);
 
 let type = 'その他';
 if (/vs|VS|比較|違い|どっち|対決/.test(t)) type = '比較型';
+else if (elements.some((e) => e.kind === 'cause')) type = '原因提示型';
 else if (/体験談|体験記|実録|やってみた|してみた|やったこと/.test(t)) type = '体験談型';
 else if (elements.some((e) => e.kind === 'proof')) type = '実績型';
+else if (elements.some((e) => e.kind === 'appeal')) type = '呼びかけ型';
 else if (/悩み|困っ|解決|できない|やめたい|不安|つらい|なぜ|どうして/.test(t)) type = '悩み解決型';
+else if (elements.some((e) => e.kind === 'bonus')) type = '特典訴求型';
 else if (elements.some((e) => e.kind === 'action')) type = '手順型';
 
 return {
@@ -323,23 +307,81 @@ blockNos: s.blockNos,
 }));
 }
 
-// ---- 構成テンプレート（持ち帰り用） ----
-// 数字を△に置換し、元の記事の固有表現をそのまま写さない骨組みにする。
-function generalizeText(s) {
-return String(s || '').replace(/[0-9０-９][0-9０-９,，.．]*/g, '△');
+// ---- 読者心理の流れ（推定） ----
+// 設計図の段階の役割から、読者の心理変化の流れを推定する。
+// 連続する同じ心理は1つにまとめ、段階番号と対応付ける。
+const PSYCH_BY_ROLE = {
+'冒頭フック': '興味',
+'共感・悩みの言語化': '共感',
+'体験談・具体例': '共感',
+'実績・証拠': '納得',
+'解決策・方法の提示': '期待',
+'まとめ・締め': '期待',
+'行動・誘導': '行動',
+};
+
+export function buildPsychFlow(blueprint) {
+const stages = blueprint || [];
+const total = stages.length;
+const flow = [];
+stages.forEach((s, i) => {
+let psych;
+if (s.role === '問題提起・原因') {
+// 問題提起は前半では「気づき」、後半に置かれると「危機感」として働く
+psych = i >= Math.ceil(total / 2)? '危機感': '気づき';
+} else {
+psych = PSYCH_BY_ROLE[s.role] || '納得';
+}
+if (!flow.length || flow[flow.length - 1].psych!== psych) {
+flow.push({ psych, role: s.role, stageNo: s.no });
+}
+});
+return flow;
 }
 
-export function buildTemplate(title, titleAnalysis, blueprint) {
-const lines = [];
-lines.push('タイトル：【' + titleAnalysis.type + '】' + generalizeText(title));
-for (const s of blueprint || []) {
-let line = s.no + '. ' + s.role;
-if (s.repTitle && s.repTitle!== '（冒頭）') {
-line += '｜見出し例：' + generalizeText(s.repTitle);
+// ---- 有料ライン解剖（有料記事のみ・推定） ----
+// 無料部分で何を渡しているか（役割の集計と代表見出し）、有料ライン直前の
+// 締め方（無料部分の最後のブロックと末尾の文）、有料側の見出し一覧
+// （＝有料部分で予告されていること）を組み立てる。
+export function buildPaywallAnalysis(mapBlocks, headings, freeText, boundaryFound) {
+const freeBlocks = (mapBlocks || []).filter((b) =>!b.paid);
+const freeRoles = [];
+const byRole = new Map();
+for (const b of freeBlocks) {
+if (!byRole.has(b.role)) {
+const entry = { role: b.role, count: 0, titles: [] };
+byRole.set(b.role, entry);
+freeRoles.push(entry);
 }
-lines.push(line);
+const entry = byRole.get(b.role);
+entry.count++;
+if (b.title && b.title!== '（冒頭）' && entry.titles.length < 3) {
+entry.titles.push(b.title);
 }
-return { titleType: titleAnalysis.type, lines, text: lines.join('\n') };
+}
+const lastFree = freeBlocks[freeBlocks.length - 1] || null;
+// 無料部分の締めの文：末尾300字から最後の2文を取り出す
+let closingText = '';
+if (freeText) {
+const sentences = freeText
+.slice(-300)
+.split(/(?<=[。！？\n])/)
+.map((s) => s.trim())
+.filter(Boolean);
+closingText = sentences.slice(-2).join('');
+if (closingText.length > 160) closingText = closingText.slice(-160);
+}
+return {
+freeRoles,
+lastFreeBlock: lastFree
+? { no: lastFree.no, title: lastFree.title, role: lastFree.role }
+: null,
+closingText,
+paidHeadings: (headings || [])
+.filter((h) => h.paid)
+.map((h) => ({ level: h.level, text: h.text })),
+boundaryFound: !!boundaryFound,
+};
 }
 
 // ---- 記事の解剖 ----
@@ -390,7 +432,12 @@ end: m.index + m[0].length,
 });
 }
 
-const freeHtml = sepIndex >= 0? body.slice(0, sepIndex): body;
+// separator はタグの属性値として現れるため、slice すると末尾がタグの途中で
+// 切れることがある。閉じていないタグの残骸は取り除いてからテキスト化する。
+const freeHtml = (sepIndex >= 0? body.slice(0, sepIndex): body).replace(
+/<[^>]*$/,
+''
+);
 const freeText = stripHtml(freeHtml);
 
 // 見出しが取れない記事向け：段落の冒頭文から構成ブロックを推定する。
@@ -451,8 +498,7 @@ if (estimatedBlocks.length) structureSource = 'estimated';
 }
 
 // 構成マップ用ブロックを組み立てる。
-// 感情スコアは取得済み範囲（無料記事は全文、有料記事は無料部分）の本文だけで算出する。
-// 有料ライン以降のブロックは見出し（または冒頭文）だけを載せ、本文は使わずスコアなし。
+// 有料ライン以降のブロックは見出し（または冒頭文）だけを載せ、本文は使わない。
 let mapBlocks = [];
 if (headingMatches.length) {
 const raw = [];
@@ -489,14 +535,18 @@ mapBlocks = buildMapBlocks(raw);
 
 const titleAnalysis = analyzeTitle(d.name || '');
 const blueprint = buildBlueprint(mapBlocks);
-const template = buildTemplate(d.name || '', titleAnalysis, blueprint);
+const psychFlow = buildPsychFlow(blueprint);
+const paywallAnalysis = isPaidArticle
+? buildPaywallAnalysis(mapBlocks, headings, freeText, sepIndex >= 0)
+: null;
 
 return {
 key,
 mapBlocks,
 titleAnalysis,
 blueprint,
-template,
+psychFlow,
+paywallAnalysis,
 title: d.name || '',
 author: (d.user && (d.user.nickname || d.user.name)) || '',
 urlname: (d.user && d.user.urlname) || '',
